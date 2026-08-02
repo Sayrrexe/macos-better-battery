@@ -75,13 +75,14 @@ struct BatteryPopoverView: View {
     }
 
     private var tabPicker: some View {
-        Picker("", selection: $selectedTab) {
-            Label(copy.overviewTab, systemImage: "bolt.circle.fill")
-                .tag(PopoverTab.overview)
-            Label(copy.settingsTab, systemImage: "gearshape.fill")
-                .tag(PopoverTab.settings)
-        }
-        .pickerStyle(.segmented)
+        PopoverSegmentedControl(
+            items: [
+                SegmentedControlItem(id: PopoverTab.overview, title: copy.overviewTab),
+                SegmentedControlItem(id: PopoverTab.settings, title: copy.settingsTab)
+            ],
+            selection: $selectedTab,
+            segmentMinWidth: 76
+        )
     }
 
     private var heroCard: some View {
@@ -508,13 +509,14 @@ struct BatteryPopoverView: View {
 
     private var languageSettingsPanel: some View {
         SettingsPanel(icon: "globe", title: copy.languageSection, accent: BatteryTheme.blue) {
-            Picker(copy.interfaceLanguage, selection: $languageRawValue) {
-                ForEach(BattaryLanguage.allCases) { language in
-                    Text(language.displayName)
-                        .tag(language.rawValue)
-                }
-            }
-            .pickerStyle(.segmented)
+            PopoverSegmentedControl(
+                items: BattaryLanguage.allCases.map {
+                    SegmentedControlItem(id: $0.rawValue, title: $0.displayName)
+                },
+                selection: $languageRawValue,
+                fillsWidth: true,
+                segmentMinWidth: 92
+            )
         }
     }
 
@@ -848,9 +850,111 @@ struct BatteryPopoverView: View {
     }
 }
 
-private enum PopoverTab {
+private enum PopoverTab: Hashable {
     case overview
     case settings
+}
+
+private struct SegmentedControlItem<Selection: Hashable>: Identifiable {
+    var id: Selection
+    var title: String
+    var systemImage: String?
+
+    init(id: Selection, title: String, systemImage: String? = nil) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+    }
+}
+
+private enum SegmentedControlPalette {
+    static let track = Color.black.opacity(0.22)
+    static let selectedFill = Color(red: 0.62, green: 0.20, blue: 0.68)
+    static let selectedStroke = Color.white.opacity(0.14)
+    static let unselectedStroke = Color.clear
+
+    static func foreground(isSelected: Bool) -> Color {
+        isSelected ? BatteryTheme.lightText : BatteryTheme.mutedText
+    }
+
+    static func fill(isSelected: Bool) -> Color {
+        isSelected ? selectedFill : Color.clear
+    }
+
+    static func stroke(isSelected: Bool) -> Color {
+        isSelected ? selectedStroke : unselectedStroke
+    }
+}
+
+private struct PopoverSegmentedControl<Selection: Hashable>: View {
+    var items: [SegmentedControlItem<Selection>]
+    @Binding var selection: Selection
+    var fillsWidth = false
+    var segmentMinWidth: CGFloat = 76
+
+    private var selectedForeground: Color {
+        SegmentedControlPalette.foreground(isSelected: true)
+    }
+
+    private var unselectedForeground: Color {
+        SegmentedControlPalette.foreground(isSelected: false)
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items) { item in
+                segment(item)
+            }
+        }
+        .padding(2)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(SegmentedControlPalette.track)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(BatteryTheme.stroke, lineWidth: 1)
+        )
+    }
+
+    private func segment(_ item: SegmentedControlItem<Selection>) -> some View {
+        let isSelected = item.id == selection
+
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                selection = item.id
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if let systemImage = item.systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .heavy))
+                }
+
+                Text(item.title)
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .padding(.horizontal, 10)
+            .foregroundStyle(isSelected ? selectedForeground : unselectedForeground)
+            .frame(minWidth: segmentMinWidth)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(SegmentedControlPalette.fill(isSelected: isSelected))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(SegmentedControlPalette.stroke(isSelected: isSelected), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(item.title)
+    }
 }
 
 private struct SettingsPanel<Content: View>: View {

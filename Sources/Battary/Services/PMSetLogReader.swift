@@ -14,7 +14,7 @@ struct PMSetLogReader {
     }()
 
     private let chargeRegex = try? NSRegularExpression(
-        pattern: #"Using\s+(AC|Batt|BATT).*Charge:?\s*(\d+)"#,
+        pattern: #"Using\s+(AC|Batt|BATT).*Charge:?\s*(\d+)\s*%?\)"#,
         options: [.caseInsensitive]
     )
 
@@ -22,6 +22,10 @@ struct PMSetLogReader {
         let output = runPMSetLog()
         guard !output.isEmpty else { return PMSetImportedHistory() }
 
+        return parseRecentHistory(from: output, since: cutoff)
+    }
+
+    func parseRecentHistory(from output: String, since cutoff: Date) -> PMSetImportedHistory {
         var history = PMSetImportedHistory()
         var lastPowerSource: String?
         var lastCharge: Int?

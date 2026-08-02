@@ -13,6 +13,10 @@ enum CatMascotState: String {
         "cat-\(rawValue)"
     }
 
+    var maximumPixelSize: Int {
+        self == .avatar ? 256 : 128
+    }
+
     static func state(for percent: Int?, isCharging: Bool) -> CatMascotState {
         if isCharging {
             return .charging
@@ -46,7 +50,10 @@ enum CatMascotAssets {
         guard let url = bundle.url(forResource: state.resourceName, withExtension: "png", subdirectory: "Mascots") else {
             return nil
         }
-        return NSImage(contentsOf: url)
+        return CatMascotImageLoader.image(
+            at: url,
+            maximumPixelSize: state.maximumPixelSize
+        )
     }
 }
 

@@ -156,14 +156,15 @@ final class BatteryHistoryStore: BatteryHistoryStoring {
 
         let now = snapshot.timestamp
         let sessionStart = state.unpluggedAt ?? now
-        let sessionBaselineSample = state.samples
-            .first { $0.timestamp >= sessionStart }
         let sessionSamples = state.samples
             .filter { $0.isOnBattery && $0.timestamp >= sessionStart }
+        let sessionBaselineSample = sessionSamples.first
 
         let recentCutoff = now.addingTimeInterval(-60 * 60)
         let recentSamples = state.samples
-            .filter { $0.timestamp >= max(recentCutoff, sessionStart) }
+            .filter {
+                $0.isOnBattery && $0.timestamp >= max(recentCutoff, sessionStart)
+            }
 
         let spentLastHour = Self.dropPercent(
             from: recentSamples.first,
