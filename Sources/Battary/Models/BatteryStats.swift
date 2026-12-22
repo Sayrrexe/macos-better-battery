@@ -1,5 +1,14 @@
 import Foundation
 
+/// One confirmed interval, without process paths, arguments or window titles.
+struct DrainEvent: Codable, Equatable {
+    let timestamp: Date
+    let averageWatts: Double
+    let minutes: Int
+    var possibleCause: String?
+    var isSystem = false
+}
+
 struct BatteryStats: Equatable {
     var sinceUnplugged: TimeInterval?
     var spentLastHourPercent: Double?

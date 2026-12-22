@@ -5,6 +5,10 @@ import SwiftUI
 struct BatteryPopoverView: View {
     @ObservedObject var monitor: BatteryMonitor
     @AppStorage(BattarySettings.languageKey) private var languageRawValue = BattaryLanguage.russian.rawValue
+    @AppStorage(BattarySettings.drainEnabledKey) private var drainEnabled = true
+    @AppStorage(BattarySettings.drainAlertsKey) private var drainAlerts = true
+    @AppStorage(BattarySettings.drainWattsKey) private var drainWatts = 12
+    @AppStorage(BattarySettings.drainMinutesKey) private var drainMinutes = 3
     @AppStorage(BattarySettings.notificationsEnabledKey) private var notificationsEnabled = true
     @AppStorage(BattarySettings.notificationThresholdsKey) private var notificationThresholdsRaw = BattarySettings.defaultNotificationThresholdsRaw
     @AppStorage(BattarySettings.notificationSoundEnabledKey) private var notificationSoundEnabled = true
@@ -16,6 +20,7 @@ struct BatteryPopoverView: View {
 
     @State private var selectedTab: PopoverTab = .overview
     @State private var isBatteryInformationExpanded = false
+    @State private var showsDrainHistory = false
     @State private var notificationAuthorizationStatus: UNAuthorizationStatus?
 
     private var snapshot: BatterySnapshot {
@@ -50,6 +55,10 @@ struct BatteryPopoverView: View {
         BattarySettings.parseNotificationThresholds(notificationThresholdsRaw)
     }
 
+    private var anyNotificationsEnabled: Bool {
+        notificationsEnabled || (drainEnabled && drainAlerts)
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 9) {
@@ -59,6 +68,9 @@ struct BatteryPopoverView: View {
                 case .overview:
                     heroCard
                     statsPanel
+                    if drainEnabled || !monitor.drainEvents.isEmpty {
+                        drainPanel
+                    }
                     batteryInformationPanel
                     actionPanel
                 case .settings:
@@ -181,7 +193,7 @@ struct BatteryPopoverView: View {
                 icon: "bolt.horizontal.fill",
                 title: snapshot.isCharging ? copy.chargingPower : copy.currentPower,
                 value: BatteryFormatters.watts(snapshot.isCharging ? snapshot.chargingPowerW : snapshot.currentPowerW),
-                accent: chargeAccent
+                accent: drainIndicator?.color ?? chargeAccent
             )
         }
         .background(
@@ -192,6 +204,92 @@ struct BatteryPopoverView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(BatteryTheme.stroke, lineWidth: 1)
         )
+    }
+
+    private var drainIndicator: (color: Color, label: String)? {
+        guard drainEnabled, snapshot.canMonitorDrain, let watts = snapshot.currentPowerW else { return nil }
+        let ru = language == .russian
+        switch DrainLevel(watts: watts, threshold: drainWatts) {
+        case .normal: return (BatteryTheme.green, ru ? "Обычная" : "Normal")
+        case .elevated: return (.yellow, ru ? "Повышенная" : "Elevated")
+        case .high: return (BatteryTheme.red, ru ? "Высокая" : "High")
+        }
+    }
+
+    private var drainPanel: some View {
+        let ru = language == .russian
+        return SettingsPanel(icon: "cpu", title: ru ? "Что расходует батарею" : "Battery usage", accent: BatteryTheme.blue) {
+            if let indicator = drainIndicator {
+                HStack {
+                    Text(ru ? "Нагрузка" : "Load")
+                    Spacer()
+                    Label(indicator.label, systemImage: "circle.fill")
+                        .foregroundStyle(indicator.color)
+                }
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+            }
+            if !drainEnabled {
+                Text(ru ? "Мониторинг выключен" : "Monitoring is off")
+            } else if !snapshot.canMonitorDrain {
+                Text(ru ? "Замеры возобновятся при работе от батареи." : "Sampling resumes on battery power.")
+            } else if monitor.processSampleFailed {
+                Text(ru ? "Данные процессов недоступны" : "Process data unavailable")
+            } else if monitor.topProcesses.isEmpty {
+                Text(ru ? "Собираем данные за минуту…" : "Sampling the first minute…")
+            } else {
+                VStack(spacing: 7) {
+                    ForEach(Array(monitor.topProcesses.enumerated()), id: \.offset) { _, process in
+                        HStack(spacing: 8) {
+                            Image(systemName: process.isSystem ? "gearshape" : process.isApplication ? "app" : "terminal")
+                                .frame(width: 16)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(process.name)
+                                    .foregroundStyle(BatteryTheme.lightText)
+                                    .lineLimit(1)
+                                if process.isSystem {
+                                    Text((ru ? "Служба" : "Service") + (process.relatedApp.map {
+                                        ru ? " · возможно, \($0)" : " · possibly \($0)"
+                                    } ?? ""))
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Text(String(format: "%.1f%% CPU", process.cpuPercent))
+                                .monospacedDigit()
+                                .foregroundStyle(BatteryTheme.lightText)
+                        }
+                    }
+                }
+                Text(ru ? "За последнюю минуту · 100% = одно ядро. Нагрузка на CPU подсказывает возможную причину расхода."
+                        : "Last minute · 100% = one core. CPU usage suggests possible causes of battery drain.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !monitor.drainEvents.isEmpty {
+                Divider().overlay(BatteryTheme.divider)
+                DisclosureGroup(ru ? "История превышений" : "Recent high drain", isExpanded: $showsDrainHistory) {
+                    ForEach(monitor.drainEvents, id: \.timestamp) { event in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(event.timestamp, format: .dateTime.day().month().hour().minute())
+                                Spacer()
+                                Text("\(BatteryFormatters.watts(event.averageWatts)) · \(event.minutes) \(ru ? "мин" : "min")")
+                                    .foregroundStyle(BatteryTheme.lightText)
+                            }
+                            if let cause = event.possibleCause {
+                                let label = event.isSystem ? (ru ? "Служба" : "Service") : (ru ? "Возможно" : "Possible cause")
+                                Text("\(label) — \(cause)").lineLimit(1)
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                }
+            }
+        }
+        .font(.system(size: 12, weight: .medium, design: .rounded))
+        .foregroundStyle(BatteryTheme.mutedText)
     }
 
     private var actionPanel: some View {
@@ -462,6 +560,7 @@ struct BatteryPopoverView: View {
         VStack(spacing: 9) {
             settingsPreviewPanel
             languageSettingsPanel
+            drainSettingsPanel
             colorSettingsPanel
             notificationSettingsPanel
             settingsActionPanel
@@ -518,6 +617,37 @@ struct BatteryPopoverView: View {
                 segmentMinWidth: 92
             )
         }
+    }
+
+    private var drainSettingsPanel: some View {
+        let ru = language == .russian
+        return SettingsPanel(icon: "bolt.horizontal.fill", title: ru ? "Расход батареи" : "Battery drain", accent: BatteryTheme.green) {
+            Toggle(isOn: $drainEnabled) {
+                Text(ru ? "Замеры раз в минуту" : "Sample every minute")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if drainEnabled {
+                Stepper(value: $drainWatts, in: BattarySettings.drainWattRange) {
+                    Text(ru ? "Порог · \(drainWatts) Вт" : "Threshold · \(drainWatts) W")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Stepper(value: $drainMinutes, in: BattarySettings.drainMinuteRange) {
+                    Text(ru ? "Длительность · \(drainMinutes) мин" : "Duration · \(drainMinutes) min")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Toggle(isOn: $drainAlerts) {
+                    Text(ru ? "Уведомлять о превышении" : "High drain alerts")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .toggleStyle(.switch)
+        .font(.system(size: 13, weight: .bold, design: .rounded))
+        .foregroundStyle(BatteryTheme.lightText)
+        .onChange(of: drainEnabled) { _ in monitor.applyDrainSettings(DrainSettings()) }
+        .onChange(of: drainWatts) { _ in monitor.applyDrainSettings(DrainSettings()) }
+        .onChange(of: drainMinutes) { _ in monitor.applyDrainSettings(DrainSettings()) }
+        .onChange(of: drainAlerts) { _ in monitor.applyDrainSettings(DrainSettings()) }
     }
 
     private var colorSettingsPanel: some View {
@@ -642,8 +772,8 @@ struct BatteryPopoverView: View {
                     accent: notificationSoundEnabled ? BatteryTheme.blue : BatteryTheme.mutedText,
                     isOn: $notificationSoundEnabled
                 )
-                    .opacity(notificationsEnabled ? 1 : 0.45)
-                    .disabled(!notificationsEnabled)
+                    .opacity(anyNotificationsEnabled ? 1 : 0.45)
+                    .disabled(!anyNotificationsEnabled)
 
                 NotificationPermissionRow(
                     title: copy.notificationPermissionTitle,
@@ -654,8 +784,8 @@ struct BatteryPopoverView: View {
                     showsAction: !notificationPermissionIsGranted,
                     action: requestNotificationPermission
                 )
-                .opacity(notificationsEnabled ? 1 : 0.45)
-                .disabled(!notificationsEnabled)
+                .opacity(anyNotificationsEnabled ? 1 : 0.45)
+                .disabled(!anyNotificationsEnabled)
             }
         }
         .onAppear {

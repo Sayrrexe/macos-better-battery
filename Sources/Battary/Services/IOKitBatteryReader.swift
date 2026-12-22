@@ -41,10 +41,12 @@ struct IOKitBatteryReader {
     private static let keyTimeToEmpty = kIOPSTimeToEmptyKey as String
     private static let keyCurrentCapacity = kIOPSCurrentCapacityKey as String
 
+    /// Prefer the internal battery's own state when the aggregate source disagrees.
     func readSnapshot(depth: BatteryReadDepth = .details) -> BatterySnapshot {
         let context = readPowerSourcesContext()
-        let powerSource = mapPowerSource(context?.providingPowerSourceType) ?? .unknown
         let internalBattery = context?.internalBattery
+        let powerSource = mapPowerSource(internalBattery?.string(kIOPSPowerSourceStateKey as String))
+            ?? mapPowerSource(context?.providingPowerSourceType) ?? .unknown
         let isCharging = internalBattery?.bool(Self.keyIsCharging) ?? false
         let metrics: BatteryMetrics
 

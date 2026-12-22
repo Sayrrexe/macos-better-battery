@@ -3,6 +3,12 @@ import Foundation
 import SwiftUI
 
 enum BattarySettings {
+    static let drainEnabledKey = "settings.drain.enabled"
+    static let drainAlertsKey = "settings.drain.alerts"
+    static let drainWattsKey = "settings.drain.watts"
+    static let drainMinutesKey = "settings.drain.minutes"
+    static let drainWattRange = 8...100
+    static let drainMinuteRange = 1...60
     static let languageKey = "settings.language"
     static let notificationsEnabledKey = "settings.notifications.enabled"
     static let notificationThresholdKey = "settings.notifications.threshold"
@@ -19,10 +25,19 @@ enum BattarySettings {
     static let defaultNotificationThresholds = [20]
     static let defaultNotificationThresholdsRaw = "20"
 
+    /// Registers the initial settings without overwriting user choices.
     static func registerDefaults() {
         migrateSingleNotificationThresholdIfNeeded()
 
+        if UserDefaults.standard.object(forKey: drainAlertsKey) == nil, !notificationsEnabled() {
+            UserDefaults.standard.set(false, forKey: drainAlertsKey)
+        }
+
         UserDefaults.standard.register(defaults: [
+            drainEnabledKey: true,
+            drainAlertsKey: true,
+            drainWattsKey: 12,
+            drainMinutesKey: 3,
             languageKey: BattaryLanguage.russian.rawValue,
             notificationsEnabledKey: true,
             notificationThresholdKey: defaultNotificationThreshold,

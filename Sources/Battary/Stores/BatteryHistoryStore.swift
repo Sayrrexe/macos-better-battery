@@ -14,7 +14,10 @@ struct DisplayStateEvent: Codable, Equatable {
 protocol BatteryHistoryStoring: AnyObject {
     var sampleCount: Int { get }
     var saveCount: Int { get }
+    var drainEvents: [DrainEvent] { get }
 
+    /// Persists a single confirmed high-drain interval.
+    func recordDrainEvent(_ event: DrainEvent)
     func record(_ snapshot: BatterySnapshot) -> BatteryStats
     func recordDisplayState(_ event: DisplayStateEvent, currentSnapshot: BatterySnapshot) -> BatteryStats
     func importSystemHistory(_ history: PMSetImportedHistory, currentSnapshot: BatterySnapshot) -> BatteryStats
@@ -35,12 +38,14 @@ private struct RecordedSnapshotSignature: Codable, Equatable {
 }
 
 private struct BatteryHistoryState: Codable {
+    var drainEvents: [DrainEvent]?
     var samples: [BatterySample] = []
     var displayEvents: [DisplayStateEvent] = []
     var unpluggedAt: Date?
     var lastRecordedSnapshot: RecordedSnapshotSignature?
 }
 
+/// Stores the local charge, display and high-drain history.
 final class BatteryHistoryStore: BatteryHistoryStoring {
     private let fileURL: URL
     private var state: BatteryHistoryState
@@ -49,6 +54,14 @@ final class BatteryHistoryStore: BatteryHistoryStoring {
 
     var sampleCount: Int {
         state.samples.count
+    }
+
+    var drainEvents: [DrainEvent] { state.drainEvents ?? [] }
+
+    /// Keeps the five most recent warnings, newest first.
+    func recordDrainEvent(_ event: DrainEvent) {
+        state.drainEvents = [event] + drainEvents.prefix(4)
+        save()
     }
 
     init(fileURL: URL = BatteryHistoryStore.defaultFileURL()) {
