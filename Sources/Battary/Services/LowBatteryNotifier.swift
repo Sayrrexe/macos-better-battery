@@ -59,27 +59,38 @@ final class LowBatteryNotifier: NSObject, LowBatteryNotifying {
         deliver(content, id: "\(AppMetadata.bundleIdentifier).highDrain")
     }
 
-    /// Applies sound preferences and checks the current authorization status.
+    /// Matches older alerts for this threshold or drain event, including legacy IDs.
+    static func previousAlerts(for id: String, in identifiers: [String]) -> [String] {
+        identifiers.filter { $0 == id || $0.hasPrefix(id + ".") }
+    }
+
+    /// Sends a new banner request before retiring the previous alert of the same kind.
     private func deliver(_ content: UNMutableNotificationContent, id: String) {
         if BattarySettings.notificationSoundEnabled() {
             content.sound = .default
         }
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        let notificationCenter = notificationCenter
-
-        notificationCenter.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
-            case .authorized, .provisional:
-                notificationCenter.add(request)
-            case .notDetermined:
-                notificationCenter.requestAuthorization(options: [.alert, .sound]) { isGranted, _ in
-                    guard isGranted else { return }
-                    notificationCenter.add(request)
+        // Reusing a delivered ID can silently update Notification Center history.
+        let request = UNNotificationRequest(identifier: "\(id).\(UUID().uuidString)", content: content, trigger: nil)
+        Task { [notificationCenter] in
+            do {
+                let settings = await notificationCenter.notificationSettings()
+                switch settings.authorizationStatus {
+                case .authorized, .provisional:
+                    break
+                case .notDetermined:
+                    guard try await notificationCenter.requestAuthorization(options: [.alert, .sound]) else { return }
+                default:
+                    return
                 }
-            case .denied:
-                return
-            @unknown default:
-                return
+
+                let delivered = await notificationCenter.deliveredNotifications()
+                let previous = Self.previousAlerts(for: id, in: delivered.map(\.request.identifier))
+                try await notificationCenter.add(request)
+                if !previous.isEmpty {
+                    notificationCenter.removeDeliveredNotifications(withIdentifiers: previous)
+                }
+            } catch {
+                NSLog("Battery notification failed: %@", error.localizedDescription)
             }
         }
     }

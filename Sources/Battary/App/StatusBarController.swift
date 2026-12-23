@@ -31,7 +31,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         configurePopover()
         observeAppActivation()
         bindMonitor()
-        updateStatusImage(snapshot: monitor.snapshot)
+        refreshStatusImage()
     }
 
     deinit {
@@ -156,22 +156,17 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         return window.convertToScreen(buttonRect)
     }
 
+    /// Refreshes the status item after charge, drain or preference changes.
     private func bindMonitor() {
         monitor.$snapshot
+            .combineLatest(monitor.$hasHighDrain)
             .receive(on: RunLoop.main)
-            .sink { [weak self] snapshot in
-                self?.updateStatusImage(snapshot: snapshot)
-            }
+            .sink { [weak self] _ in self?.refreshStatusImage() }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-
-                self.lastStatusImageKey = nil
-                self.updateStatusImage(snapshot: self.monitor.snapshot)
-            }
+            .sink { [weak self] _ in self?.refreshStatusImage() }
             .store(in: &cancellables)
     }
 
@@ -190,17 +185,17 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// Setting the image can trigger another appearance callback with the same inputs.
     private func refreshStatusImage() {
-        lastStatusImageKey = nil
-        updateStatusImage(snapshot: monitor.snapshot)
-    }
-
-    private func updateStatusImage(snapshot: BatterySnapshot) {
         guard let button = statusItem.button else { return }
 
+        let snapshot = monitor.snapshot
+        let role = BattarySettings.role(for: snapshot.stateOfChargePercent, isCharging: snapshot.isCharging)
         let imageKey = StatusImageKey(
             percent: snapshot.stateOfChargePercent,
             isCharging: snapshot.isCharging,
+            highDrain: monitor.hasHighDrain,
+            color: UserDefaults.standard.string(forKey: role.defaultsKey),
             appearanceName: button.effectiveAppearance.statusImageCacheName
         )
 
@@ -209,14 +204,19 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                 percent: snapshot.stateOfChargePercent,
                 progress: Double(snapshot.stateOfChargePercent ?? 0) / 100,
                 isCharging: snapshot.isCharging,
+                highDrain: imageKey.highDrain,
                 appearance: button.effectiveAppearance
             )
             lastStatusImageKey = imageKey
         }
 
-        let toolTip = "\(BatteryFormatters.percent(snapshot.stateOfChargePercent))% - \(snapshot.statusText())"
+        var toolTip = "\(BatteryFormatters.percent(snapshot.stateOfChargePercent))% - \(snapshot.statusText())"
+        if imageKey.highDrain {
+            toolTip += BattarySettings.language() == .russian ? " · Повышенный расход" : " · High battery drain"
+        }
         if lastToolTip != toolTip {
             button.toolTip = toolTip
+            button.setAccessibilityLabel(toolTip)
             lastToolTip = toolTip
         }
     }
@@ -249,6 +249,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 private struct StatusImageKey: Equatable {
     var percent: Int?
     var isCharging: Bool
+    var highDrain: Bool
+    var color: String?
     var appearanceName: String
 }
 

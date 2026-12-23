@@ -34,7 +34,7 @@ struct DrainDetector {
     private var last: Date?
     private var total = 0.0
     private var count = 0
-    private var reported = false
+    private(set) var reported = false
 
     /// Emits one event after the full duration, even when notifications are muted.
     mutating func record(_ sample: BatterySnapshot, settings: DrainSettings) -> DrainEvent? {

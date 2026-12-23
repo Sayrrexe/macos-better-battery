@@ -1,7 +1,8 @@
 import AppKit
 
 enum StatusBarBatteryImageRenderer {
-    static func image(percent: Int?, progress: Double, isCharging: Bool, appearance: NSAppearance) -> NSImage {
+    /// Marks sustained drain without changing the width of the menu bar item.
+    static func image(percent: Int?, progress: Double, isCharging: Bool, highDrain: Bool, appearance: NSAppearance) -> NSImage {
         let size = NSSize(width: 39, height: 16)
         let image = NSImage(size: size)
 
@@ -44,7 +45,7 @@ enum StatusBarBatteryImageRenderer {
             NSColor.labelColor.withAlphaComponent(0.48).setFill()
             capPath.fill()
 
-            let text = BatteryFormatters.percent(percent) as NSString
+            let text = ((highDrain ? "! " : "") + BatteryFormatters.percent(percent)) as NSString
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 10.4, weight: .heavy),
                 .foregroundColor: NSColor.labelColor

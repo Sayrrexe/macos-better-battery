@@ -31,6 +31,7 @@ final class BatteryMonitor: ObservableObject {
     @Published private(set) var stats: BatteryStats = .empty
     @Published private(set) var topProcesses: [ProcessUsage] = []
     @Published private(set) var drainEvents: [DrainEvent]
+    @Published private(set) var hasHighDrain = false
     @Published private(set) var processSampleFailed = false
 
     private var drainSettings: DrainSettings
@@ -237,6 +238,7 @@ final class BatteryMonitor: ObservableObject {
     private func stopDrainMonitoring() {
         isMonitoringDrain = false
         detector = DrainDetector()
+        hasHighDrain = false
         processTask?.cancel()
         processTask = nil
         lastProcessSample = nil
@@ -257,6 +259,7 @@ final class BatteryMonitor: ObservableObject {
         }
         isMonitoringDrain = true
         let event = detector.record(raw, settings: drainSettings)
+        if hasHighDrain != detector.reported { hasHighDrain = detector.reported }
         guard usesSystemScheduling else {
             if let event { reportDrain(event) }
             return

@@ -33,6 +33,11 @@ struct DrainMonitorRegression {
     /// Exercises the real monitor with isolated preferences and history.
     @MainActor static func main() throws {
         ProcessUsageRegression.run()
+        let low = AppMetadata.lowBatteryNotificationIdentifier(percent: 20)
+        let high = "\(AppMetadata.bundleIdentifier).highDrain"
+        let delivered = [low, "\(low).old", "\(low)0", high, "\(high).old"]
+        precondition(LowBatteryNotifier.previousAlerts(for: low, in: delivered) == [low, "\(low).old"])
+        precondition(LowBatteryNotifier.previousAlerts(for: high, in: delivered) == [high, "\(high).old"])
         precondition(DrainLevel(watts: 7.99, threshold: 12) == .normal)
         precondition(DrainLevel(watts: 8, threshold: 12) == .elevated)
         precondition(DrainLevel(watts: 12, threshold: 12) == .elevated)
@@ -65,13 +70,14 @@ struct DrainMonitorRegression {
         reader.sample.currentPowerW = nil
         monitor.refresh(depth: .details, reason: .popoverOpened)
         tick(17)
-        precondition(alerts.warnings.isEmpty)
+        precondition(alerts.warnings.isEmpty && !monitor.hasHighDrain)
         tick(15)
         precondition(alerts.warnings.count == 1 && alerts.warnings.first?.averageWatts == 15)
         tick(15)
         tick(15)
-        precondition(alerts.warnings.count == 1)
+        precondition(alerts.warnings.count == 1 && monitor.hasHighDrain)
         tick(12)
+        precondition(!monitor.hasHighDrain)
         tick(16)
         tick(16)
         tick(nil)
@@ -104,7 +110,10 @@ struct DrainMonitorRegression {
         tick(16)
         precondition(alerts.warnings.count == 1)
         tick(16)
-        precondition(alerts.warnings.count == 2)
+        precondition(alerts.warnings.count == 2 && monitor.hasHighDrain)
+        monitor.setSleeping(true)
+        precondition(!monitor.hasHighDrain)
+        monitor.setSleeping(false)
 
         defaults.register(defaults: [BattarySettings.drainAlertsKey: false, BattarySettings.drainWattsKey: 20,
                                      BattarySettings.drainMinutesKey: 1])
@@ -113,12 +122,12 @@ struct DrainMonitorRegression {
         tick(21)
         precondition(monitor.drainEvents.count == 2)
         tick(21)
-        precondition(monitor.drainEvents.count == 3 && alerts.warnings.count == 2)
+        precondition(monitor.drainEvents.count == 3 && alerts.warnings.count == 2 && monitor.hasHighDrain)
         defaults.register(defaults: [BattarySettings.drainEnabledKey: false])
         monitor.applyDrainSettings(DrainSettings(defaults: defaults))
         tick(25)
         tick(25)
-        precondition(!monitor.isMonitoringDrain && monitor.drainEvents.count == 3)
+        precondition(!monitor.isMonitoringDrain && !monitor.hasHighDrain && monitor.drainEvents.count == 3)
         precondition(BatteryHistoryStore(fileURL: file).drainEvents == monitor.drainEvents)
         for i in 1...6 {
             history.recordDrainEvent(DrainEvent(timestamp: Date(timeIntervalSince1970: Double(i)),

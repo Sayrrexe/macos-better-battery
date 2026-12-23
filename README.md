@@ -22,6 +22,8 @@ It is built with SwiftUI and AppKit, ships as a small menu-bar utility, and keep
 
 The app samples battery power once a minute while the Mac is awake and running on battery. Green means under 8 W, yellow means 8–12 W, and red means above 12 W by default. A single warning follows three full minutes above the threshold. Sleep, external power and missing samples break the interval. You can adjust the threshold and duration or turn off monitoring and alerts in Settings.
 
+An exclamation mark appears beside the charge percentage when the app confirms high drain, even if Focus silences the banner. It clears when the next reading returns to the threshold or below, or when the monitoring interval ends.
+
 The first CPU ranking appears after a minute. One fully occupied core counts as 100%. The ranking groups child processes with their apps and lists system services separately, showing a possible parent app when available. It can miss processes that exit between samples. A busy CPU suggests a possible cause of high drain. The watt reading covers the whole Mac.
 
 The process list stays in memory. Each local event records the time, average power, duration and, when identified, the leading app or service at the time of the warning. Better Battery does not read command arguments, window titles, document names or tab titles, and never terminates other apps.
@@ -49,9 +51,10 @@ export SDKROOT="$(xcrun --show-sdk-path)"
 ./script/test_mascot_image_loading.sh
 ./script/test_segmented_contrast.sh
 ./script/test_drain_monitor.sh
+./script/test_status_bar.sh
 ```
 
-The regression scripts run directly with the Command Line Tools. The average drain and mascot scripts currently target Apple Silicon.
+The regression scripts run directly with the Command Line Tools. The average drain and mascot scripts currently target Apple Silicon. The status bar test briefly displays a menu bar item with simulated readings and requires a macOS desktop session.
 
 Create a release-style app bundle and DMG:
 
